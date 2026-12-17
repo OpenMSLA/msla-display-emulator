@@ -42,9 +42,15 @@ std::filesystem::path panelFont() {
     return std::filesystem::exists(monospace) ? monospace : fonts / L"cour.ttf";
 }
 
-void fitCanvas(sf::RenderWindow& window) {
+void fitCanvas(sf::RenderWindow& window, emulator::SerialPanel& serial) {
     const auto size = window.getSize();
     if (!size.x || !size.y) {
+        return;
+    }
+    if (size.x >= canvasWidth && size.y >= canvasHeight) {
+        const sf::Vector2f pixels(size);
+        window.setView(sf::View(sf::FloatRect({0, 0}, pixels)));
+        serial.resize(pixels);
         return;
     }
     const float scale = std::min(float(size.x) / canvasWidth, float(size.y) / canvasHeight);
@@ -53,6 +59,7 @@ void fitCanvas(sf::RenderWindow& window) {
     sf::View view(sf::FloatRect(0, 0, canvasWidth, canvasHeight));
     view.setViewport({(1 - width) / 2, (1 - height) / 2, width, height});
     window.setView(view);
+    serial.resize(view.getSize());
 }
 
 class DisplayView {
@@ -166,7 +173,7 @@ void processEvent(sf::RenderWindow& window, const sf::Event& event, DisplayView&
             window.close();
             break;
         case sf::Event::Resized:
-            fitCanvas(window);
+            fitCanvas(window, serial);
             screen.cancel();
             break;
         case sf::Event::LostFocus:
@@ -217,9 +224,9 @@ int run() {
 
     sf::RenderWindow window(sf::VideoMode(canvasWidth, canvasHeight), "OpenMSLA Display Emulator");
     window.setFramerateLimit(120);
-    fitCanvas(window);
 
     emulator::SerialPanel serial(panelFont());
+    fitCanvas(window, serial);
     DisplayView screen;
     setup();
     serial.afterFirmware();

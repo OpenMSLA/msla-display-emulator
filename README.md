@@ -30,6 +30,7 @@ The build copies the firmware assets to `build/data/`. Keep the `data/` director
 - The firmware display is on the left. The left mouse button acts as a touch input.
 - Above the display, the debug readout shows window FPS, average firmware `loop()` time, and cumulative serial TX/RX bytes. RX includes manual input; clearing the packet log does not reset the totals.
 - The serial panel is on the right. On the first run, the emulator stays in **Local** mode until you connect a port. It remembers the last successfully opened port and tries it once on subsequent starts. If the port is unavailable, the emulator stays in **Local** mode. **Disconnect** applies only to the current session; to forget the saved port, delete `%LOCALAPPDATA%/OpenMSLA Display Emulator/serial-port.txt`.
+- Expanding the window gives the packet log more room for rows and bytes per line without scaling the text or the firmware display.
 - The log shows packets in hex: `TX` is sent by the firmware, `RX COM` is received over the COM port, and `RX MAN` is entered manually. Each packet starts on a new line. Use the mouse wheel to scroll through the history, or **Clear** to clear it without interrupting communication.
 - To enter bytes manually, type hex bytes with or without spaces and press **Send** or Enter. These bytes go only to the firmware's RX queue, even when a COM port is connected.
 

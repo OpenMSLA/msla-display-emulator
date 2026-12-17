@@ -16,6 +16,7 @@ class SerialPanel {
 public:
     explicit SerialPanel(const std::filesystem::path& fontPath);
 
+    void resize(sf::Vector2f canvasSize);
     bool click(sf::Vector2f point);
     void scroll(sf::Vector2f point, float delta);
     bool textEntered(sf::Uint32 character);
@@ -52,6 +53,19 @@ private:
 
     struct PortOpen;
 
+    struct Layout {
+        sf::FloatRect panel;
+        sf::FloatRect portButton;
+        sf::FloatRect clearButton;
+        sf::FloatRect historyBox;
+        sf::FloatRect inputBox;
+        sf::FloatRect sendButton;
+        sf::FloatRect replyButton;
+        size_t visibleLines;
+        size_t logColumns;
+    };
+
+    Layout layout_{};
     std::vector<char> fontBytes_;
     sf::Font font_;
     std::unique_ptr<ComPort> port_;

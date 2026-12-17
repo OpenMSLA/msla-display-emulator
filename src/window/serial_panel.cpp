@@ -16,13 +16,6 @@
 namespace emulator {
 namespace {
 
-const sf::FloatRect panel(524, 20, 296, 480);
-const sf::FloatRect portButton(720, 30, 84, 25);
-const sf::FloatRect clearButton(744, 87, 60, 25);
-const sf::FloatRect historyBox(540, 118, 264, 230);
-const sf::FloatRect inputBox(540, 391, 264, 31);
-const sf::FloatRect sendButton(540, 431, 76, 29);
-const sf::FloatRect replyButton(626, 431, 178, 29);
 const sf::FloatRect selectorBox(536, 109, 272, 245);
 const sf::FloatRect portList(544, 130, 256, 175);
 const sf::FloatRect refreshButton(544, 318, 72, 26);
@@ -36,8 +29,8 @@ const sf::Color errorColor(251, 169, 135);
 const sf::Color buttonColor(46, 65, 85);
 const sf::Color fieldColor(13, 19, 28);
 
-constexpr size_t bytesPerLine = 9;
-constexpr size_t visibleLines = 12;
+constexpr unsigned logFontSize = 13;
+constexpr float logLineHeight = 18.f;
 constexpr size_t visiblePorts = 7;
 constexpr float portRowHeight = 25.f;
 constexpr size_t maxInput = 3072;
@@ -88,24 +81,34 @@ const char* diagnosticLabel(PacketKind kind) {
     }
 }
 
-size_t firstLineBytes(const PacketJournalEntry& entry) {
-    return entry.kind == PacketKind::Frame ? bytesPerLine : 4;
+size_t bytesPerLine(size_t columns, size_t prefix) {
+    return columns >= prefix + 2 ? (columns - prefix + 1) / 3 : 1;
 }
 
-size_t lineCount(const PacketJournalEntry& entry) {
-    const auto rest = entry.bytes.size() - std::min(firstLineBytes(entry), entry.bytes.size());
-    return 1 + (rest + bytesPerLine - 1) / bytesPerLine;
+size_t firstLineBytes(const PacketJournalEntry& entry, size_t columns) {
+    const auto prefix = std::string_view(directionLabel(entry.direction)).size();
+    const auto diagnostic = std::string_view(diagnosticLabel(entry.kind));
+    return bytesPerLine(columns, prefix + (diagnostic.empty() ? 0 : diagnostic.size() + 1));
 }
 
-std::string logLine(const PacketJournalEntry& entry, size_t line) {
+size_t lineCount(const PacketJournalEntry& entry, size_t columns) {
+    const auto rest =
+        entry.bytes.size() - std::min(firstLineBytes(entry, columns), entry.bytes.size());
+    const auto perLine = bytesPerLine(columns, 7);
+    return 1 + (rest + perLine - 1) / perLine;
+}
+
+std::string logLine(const PacketJournalEntry& entry, size_t line, size_t columns) {
     std::string text = line == 0 ? directionLabel(entry.direction) : "       ";
     if (entry.kind != PacketKind::Frame && line == 0) {
         text += diagnosticLabel(entry.kind);
         text += ' ';
     }
     constexpr char digits[] = "0123456789ABCDEF";
-    const size_t start = line == 0 ? 0 : firstLineBytes(entry) + (line - 1) * bytesPerLine;
-    const size_t count = line == 0 ? firstLineBytes(entry) : bytesPerLine;
+    const auto first = firstLineBytes(entry, columns);
+    const auto perLine = bytesPerLine(columns, 7);
+    const size_t start = line == 0 ? 0 : first + (line - 1) * perLine;
+    const size_t count = line == 0 ? first : perLine;
     const size_t end = std::min(start + count, entry.bytes.size());
     for (size_t i = start; i < end; ++i) {
         if (i != start) {
@@ -169,27 +172,48 @@ SerialPanel::SerialPanel(const std::filesystem::path& fontPath)
     }
 }
 
+void SerialPanel::resize(sf::Vector2f canvasSize) {
+    const auto right = canvasSize.x - 36;
+    const auto bottom = canvasSize.y - 20;
+    layout_.panel = {524, 20, canvasSize.x - 544, canvasSize.y - 40};
+    layout_.portButton = {right - 84, 30, 84, 25};
+    layout_.clearButton = {right - 60, 87, 60, 25};
+    layout_.historyBox = {540, 118, right - 540, bottom - 270};
+    layout_.inputBox = {540, bottom - 109, right - 540, 31};
+    layout_.sendButton = {540, bottom - 69, 76, 29};
+    layout_.replyButton = {626, bottom - 69, 178, 29};
+    layout_.visibleLines = static_cast<size_t>((layout_.historyBox.height - 14) / logLineHeight);
+    const float advance = font_.getGlyph('0', logFontSize, false).advance;
+    layout_.logColumns = static_cast<size_t>((layout_.historyBox.width - 18) / advance);
+    if (firstLogLine_) {
+        const auto last = lastPage(historyLines(), layout_.visibleLines);
+        if (*firstLogLine_ >= last) {
+            firstLogLine_.reset();
+        }
+    }
+}
+
 bool SerialPanel::click(sf::Vector2f point) {
     editing_ = false;
     if (selectingPort_) {
         clickSelector(point);
         return true;
     }
-    if (portButton.contains(point)) {
+    if (layout_.portButton.contains(point)) {
         selectedPort_ = opening_ ? opening_->name : port_->name();
         firstPort_ = 0;
         refreshPorts();
         selectingPort_ = true;
-    } else if (inputBox.contains(point)) {
+    } else if (layout_.inputBox.contains(point)) {
         editing_ = true;
-    } else if (sendButton.contains(point)) {
+    } else if (layout_.sendButton.contains(point)) {
         injectInput();
-    } else if (replyButton.contains(point)) {
+    } else if (layout_.replyButton.contains(point)) {
         injectReply();
-    } else if (clearButton.contains(point)) {
+    } else if (layout_.clearButton.contains(point)) {
         clearHistory();
     }
-    return panel.contains(point);
+    return layout_.panel.contains(point);
 }
 
 void SerialPanel::scroll(sf::Vector2f point, float delta) {
@@ -197,8 +221,8 @@ void SerialPanel::scroll(sf::Vector2f point, float delta) {
         if (portList.contains(point)) {
             firstPort_ = moveOffset(firstPort_, lastPage(ports_.size(), visiblePorts), delta);
         }
-    } else if (historyBox.contains(point)) {
-        const auto last = lastPage(historyLines(), visibleLines);
+    } else if (layout_.historyBox.contains(point)) {
+        const auto last = lastPage(historyLines(), layout_.visibleLines);
         const auto first = moveOffset(std::min(firstLogLine_.value_or(last), last), last, delta);
         firstLogLine_ = first == last ? std::nullopt : std::optional{first};
     }
@@ -402,7 +426,7 @@ size_t SerialPanel::historyLines() const {
     const auto& entries = journal_.entries();
     size_t lines = 0;
     for (auto it = entries.begin() + hiddenEntries_; it != entries.end(); ++it) {
-        lines += lineCount(*it);
+        lines += lineCount(*it, layout_.logColumns);
     }
     return lines;
 }
@@ -492,25 +516,29 @@ void SerialPanel::drawStatus(sf::RenderTarget& target) const {
 
 void SerialPanel::drawHistory(sf::RenderTarget& target) const {
     const auto total = historyLines();
-    block(target, historyBox, fieldColor);
+    const auto& box = layout_.historyBox;
+    block(target, box, fieldColor);
+    const sf::Vector2f origin(box.left + 9, box.top + 6);
     if (!total) {
-        drawText(target, "No captured bytes", {549, 124}, 13, textColor);
+        drawText(target, "No captured bytes", origin, logFontSize, textColor);
         return;
     }
-    const auto last = lastPage(total, visibleLines);
+    const auto visible = layout_.visibleLines;
+    const auto columns = layout_.logColumns;
+    const auto last = lastPage(total, visible);
     auto skip = std::min(firstLogLine_.value_or(last), last);
     const auto& entries = journal_.entries();
     size_t row = 0;
-    for (auto it = entries.begin() + hiddenEntries_; it != entries.end() && row < visibleLines;
-         ++it) {
-        const auto count = lineCount(*it);
+    for (auto it = entries.begin() + hiddenEntries_; it != entries.end() && row < visible; ++it) {
+        const auto count = lineCount(*it, columns);
         if (skip >= count) {
             skip -= count;
             continue;
         }
         const auto color = it->kind == PacketKind::Frame ? textColor : errorColor;
-        for (auto line = skip; line < count && row < visibleLines; ++line, ++row) {
-            drawText(target, logLine(*it, line), {549, 124 + 18.f * row}, 13, color);
+        for (auto line = skip; line < count && row < visible; ++line, ++row) {
+            drawText(target, logLine(*it, line, columns),
+                     {origin.x, origin.y + logLineHeight * row}, logFontSize, color);
         }
         skip = 0;
     }
@@ -557,26 +585,34 @@ void SerialPanel::drawSelector(sf::RenderTarget& target) const {
 }
 
 void SerialPanel::draw(sf::RenderTarget& target) const {
-    block(target, panel, sf::Color(23, 31, 43));
+    const auto& layout = layout_;
+    block(target, layout.panel, sf::Color(23, 31, 43));
     drawText(target, "Serial", {540, 32}, 17, titleColor);
-    block(target, portButton, buttonColor);
-    drawText(target, "Port...", {735, 34}, 14, titleColor);
+    block(target, layout.portButton, buttonColor);
+    drawText(target, "Port...", {layout.portButton.left + 15, layout.portButton.top + 4}, 14,
+             titleColor);
     drawStatus(target);
     drawText(target, "Packet log", {540, 91}, 13, accentColor);
-    block(target, clearButton, buttonColor);
-    drawText(target, "Clear", {752, 91}, 13, titleColor);
+    block(target, layout.clearButton, buttonColor);
+    drawText(target, "Clear", {layout.clearButton.left + 8, layout.clearButton.top + 4}, 13,
+             titleColor);
     drawHistory(target);
 
-    drawText(target, "Inject local RX (hex)", {540, 362}, 14, accentColor);
-    block(target, inputBox, editing_ ? sf::Color(42, 59, 78) : fieldColor);
-    const auto offset = input_.size() > 29 ? input_.size() - 29 : 0;
+    drawText(target, "Inject local RX (hex)", {layout.inputBox.left, layout.inputBox.top - 29}, 14,
+             accentColor);
+    block(target, layout.inputBox, editing_ ? sf::Color(42, 59, 78) : fieldColor);
+    const auto inputColumns = layout.logColumns - 1;
+    const auto offset = input_.size() - std::min(input_.size(), inputColumns);
     const auto visible = input_.empty() && !editing_ ? "FF 55 01 00 0B 31" : input_.substr(offset);
-    drawText(target, visible + (editing_ ? "_" : ""), {548, 396}, 13, textColor);
-    block(target, sendButton, buttonColor);
-    block(target, replyButton, buttonColor);
-    drawText(target, "Send", {555, 435}, 14, titleColor);
-    drawText(target, "Reply OK (0B)", {642, 435}, 14, titleColor);
-    drawText(target, status_, {540, 469}, 13, textColor);
+    drawText(target, visible + (editing_ ? "_" : ""),
+             {layout.inputBox.left + 8, layout.inputBox.top + 5}, logFontSize, textColor);
+    block(target, layout.sendButton, buttonColor);
+    block(target, layout.replyButton, buttonColor);
+    drawText(target, "Send", {layout.sendButton.left + 15, layout.sendButton.top + 4}, 14,
+             titleColor);
+    drawText(target, "Reply OK (0B)", {layout.replyButton.left + 16, layout.replyButton.top + 4},
+             14, titleColor);
+    drawText(target, status_, {layout.inputBox.left, layout.sendButton.top + 38}, 13, textColor);
     if (selectingPort_) {
         drawSelector(target);
     }
