@@ -1,3 +1,4 @@
 /build*/
 /emulated/*
 !/emulated/.gitkeep
+/docs/superpowers/
