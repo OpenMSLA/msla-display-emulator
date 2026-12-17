@@ -1,21 +1,21 @@
 # OpenMSLA Display Emulator
 
-Windows-эмулятор интерфейсов для ESP32 на SFML. Исходники прошивки компилируются вместе с эмулятором без изменений; эмулятор вызывает `setup()` и `loop()`.
+An SFML-based Windows emulator for ESP32 display interfaces. The firmware sources compile alongside the emulator without modification, and the emulator calls `setup()` and `loop()`.
 
 > [!WARNING]
-> Код эмулятора написан ИИ. Разработчик не гарантирует 100% покрытия сценариев использования или полного совпадения поведения с реальным устройством.
+> The emulator code was written by AI. The developer does not guarantee 100% coverage of usage scenarios or exact behavior matching the real hardware.
 
 <p align="center">
-  <img src="res/screenshot.png" alt="Скриншот эмулятора" width="720">
+  <img src="res/screenshot.png" alt="Emulator screenshot" width="720">
 </p>
 
-## Сборка и запуск
+## Build and run
 
-Нужны Windows x64, CMake 3.24+, MinGW-w64 GCC (`g++` и `mingw32-make` в `PATH`) и Git для загрузки SFML 2.6.2 при первой сборке. Сборка проверена на GCC 13.2.
+You need Windows x64, CMake 3.24+, MinGW-w64 GCC (`g++` and `mingw32-make` on your `PATH`), and Git to download SFML 2.6.2 on the first build. The build was tested with GCC 13.2.
 
-Прошивка не хранится в Git. Перед сборкой скопируйте каталоги `src/`, `include/` и `data/` из своего PlatformIO-проекта в `emulated/`, сохранив их структуру и содержимое. Добавлять в прошивку `main()` или специальные макросы не нужно.
+The firmware is not tracked in Git. Before building, copy the `src/`, `include/`, and `data/` directories from your PlatformIO project into `emulated/`, preserving their structure and contents. You do not need to add `main()` or any special macros to the firmware.
 
-Из корня репозитория:
+From the repository root:
 
 ```powershell
 cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
@@ -23,22 +23,22 @@ cmake --build build --parallel
 .\build\msla-display-emulator.exe
 ```
 
-Папка `build/data/` копируется при сборке и должна лежать рядом с `.exe`. MinGW и SFML для запуска устанавливать не нужно. Если в `emulated/data/` удалили или переименовали ресурсы, соберите эмулятор в новый каталог (например, `-B build-fresh`): обычная сборка не удаляет старые копии.
+The build copies the firmware assets to `build/data/`. Keep the `data/` directory next to the `.exe`. You do not need to install MinGW or SFML to run the emulator. If you delete or rename assets in `emulated/data/`, build into a new directory (for example, `-B build-fresh`): a regular rebuild does not remove old copies.
 
-## Экран и Serial
+## Display and serial
 
-- Слева — экран прошивки. Левая кнопка мыши работает как тач.
-- Справа — панель Serial. При запуске активен режим **Local**: COM-порты не открываются автоматически.
-- Журнал показывает пакеты в hex: `TX` — отправленные прошивкой, `RX COM` — полученные через COM-порт, `RX MAN` — введённые вручную. Каждый пакет начинается с новой строки. Колесо мыши прокручивает историю, а **Clear** очищает её, не прерывая обмен.
-- Для ручного ввода наберите hex-байты слитно или через пробелы и нажмите **Send** или Enter. Эти байты подаются только на вход прошивки, в том числе при подключённом COM-порте.
+- The firmware display is on the left. The left mouse button acts as a touch input.
+- The serial panel is on the right. The emulator starts in **Local** mode and does not open any COM ports automatically.
+- The log shows packets in hex: `TX` is sent by the firmware, `RX COM` is received over the COM port, and `RX MAN` is entered manually. Each packet starts on a new line. Use the mouse wheel to scroll through the history, or **Clear** to clear it without interrupting communication.
+- To enter bytes manually, type hex bytes with or without spaces and press **Send** or Enter. These bytes go only to the firmware's RX queue, even when a COM port is connected.
 
-## Связь через com0com
+## Connect via com0com
 
-1. Откройте одну половину виртуальной COM-пары во внешнем приложении. Используйте скорость, настроенную для прошивки, и параметры **8N1** без управления потоком.
-2. В эмуляторе нажмите **Port...**, выберите вторую половину пары и нажмите **Connect**. Если порт не отображается, нажмите **Refresh**. Для отключения выберите **Port... → Disconnect**.
+1. Open one end of the virtual COM pair in your external application. Use the firmware's configured baud rate and **8N1**, with flow control disabled.
+2. In the emulator, click **Port...**, select the other end of the pair, and click **Connect**. If the port is not listed, click **Refresh**. To disconnect, choose **Port... → Disconnect**.
 
-## Совместимость
+## Compatibility
 
-Эмулятор реализует часть Arduino API, TFT_eSPI 2.5.43 и FT6336U. Поддерживаются экран RGB565, чтение пикселей, базовые и сглаженные фигуры, штатный растровый шрифт и тач от мыши. Спрайты, DMA и физический SPI не эмулируются. Если прошивка использует другие вызовы аппаратных библиотек, может потребоваться расширить `src/compat/`.
+The emulator implements a subset of the Arduino, TFT_eSPI 2.5.43, and FT6336U APIs. It supports RGB565 output, pixel readback, basic and anti-aliased shapes, the built-in bitmap font, and mouse-driven touch input. Sprites, DMA, and physical SPI are not emulated. Firmware that uses other hardware APIs may require additions to `src/compat/`.
 
-Код эмулятора находится в `src/`, прошивка и ресурсы — в `emulated/`. Лицензия заимствованных частей TFT_eSPI: [`src/third_party/tft_espi/license.txt`](src/third_party/tft_espi/license.txt).
+The emulator source is in `src/`; firmware and assets go in `emulated/`. The license for the code reused from TFT_eSPI is in [`src/third_party/tft_espi/license.txt`](src/third_party/tft_espi/license.txt).
