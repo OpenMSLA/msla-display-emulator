@@ -9,6 +9,13 @@ namespace emulator {
 
 void setDataRoot(std::filesystem::path root);
 uint8_t backlight();
+
+struct SerialByteCounts {
+    uint64_t tx = 0;
+    uint64_t rx = 0;
+};
+
+SerialByteCounts serialByteCounts();
 size_t serialRxCapacity();
 size_t injectSerial(const uint8_t* bytes, size_t size);
 std::vector<uint8_t> takeSerialOutput();

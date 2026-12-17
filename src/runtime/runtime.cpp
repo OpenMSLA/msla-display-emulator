@@ -12,6 +12,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 const auto bootTime = Clock::now();
 constexpr size_t txLimit = 64 * 1024;
+emulator::SerialByteCounts serialTotals;
 
 struct SerialPort {
     bool started = false;
@@ -150,7 +151,14 @@ size_t HardwareSerial::write(const uint8_t* data, size_t size) {
         state.tx.pop_front();
     }
     state.tx.insert(state.tx.end(), data + (size - keep), data + size);
+    if (port_ == 0) {
+        serialTotals.tx += size;
+    }
     return size;
+}
+
+emulator::SerialByteCounts emulator::serialByteCounts() {
+    return serialTotals;
 }
 
 size_t emulator::serialRxCapacity() {
@@ -164,6 +172,7 @@ size_t emulator::injectSerial(const uint8_t* bytes, size_t size) {
     }
     auto& rx = port(0).rx;
     rx.insert(rx.end(), bytes, bytes + size);
+    serialTotals.rx += size;
     return size;
 }
 

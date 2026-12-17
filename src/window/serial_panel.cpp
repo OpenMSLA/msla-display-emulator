@@ -1,6 +1,7 @@
 #include "serial_panel.h"
 
 #include "../runtime/host.h"
+#include "../runtime/serial_preference.h"
 
 #include <algorithm>
 #include <array>
@@ -135,6 +136,9 @@ struct SerialPanel::PortOpen {
     std::wstring name;
     std::unique_ptr<ComPort> port;
     std::atomic_bool ready{false};
+    std::vector<uint8_t> startupTx;
+    bool automatic = false;
+    bool startupOverflow = false;
     bool failed = false;
     bool canceled = false;
 
@@ -158,6 +162,10 @@ SerialPanel::SerialPanel(const std::filesystem::path& fontPath)
     fontBytes_.assign(std::istreambuf_iterator<char>(fontFile), std::istreambuf_iterator<char>());
     if (fontBytes_.empty() || !font_.loadFromMemory(fontBytes_.data(), fontBytes_.size())) {
         throw std::runtime_error("Cannot load a Windows font for the serial panel.");
+    }
+    selectedPort_ = loadSerialPort();
+    if (!selectedPort_.empty()) {
+        startOpen(true);
     }
 }
 
@@ -274,10 +282,11 @@ bool SerialPanel::canDisconnect() const {
     return opening_ ? !opening_->canceled : port_->isOpen();
 }
 
-void SerialPanel::startOpen() {
+void SerialPanel::startOpen(bool automatic) {
     openError_.clear();
     opening_ = std::make_shared<PortOpen>();
     opening_->name = selectedPort_;
+    opening_->automatic = automatic;
     auto* worker = new std::shared_ptr<PortOpen>(opening_);
     opening_->port = std::move(port_);
     if (!TrySubmitThreadpoolCallback(PortOpen::run, worker, nullptr)) {
@@ -299,6 +308,16 @@ void SerialPanel::finishOpen() {
     }
     if (!opening_->canceled) {
         openError_ = opening_->failed ? "COM initialization failed." : port_->error();
+        if (port_->isOpen()) {
+            if (opening_->automatic) {
+                const auto& bytes = opening_->startupTx;
+                if (!bytes.empty() && !port_->enqueueTx(bytes.data(), bytes.size())) {
+                    openError_ = port_->error();
+                }
+            } else if (!saveSerialPort(port_->name())) {
+                status_ = "Could not remember the COM port.";
+            }
+        }
     }
     opening_.reset();
 }
@@ -334,10 +353,21 @@ void SerialPanel::beforeFirmware() {
 void SerialPanel::afterFirmware() {
     const auto bytes = takeSerialOutput();
     journal_.append(SerialDirection::Tx, bytes.data(), bytes.size());
-    if (!bytes.empty() && port_ && port_->isOpen() &&
-        !port_->enqueueTx(bytes.data(), bytes.size())) {
-        openError_ = port_->error();
-        journal_.reset(SerialDirection::ComRx);
+    if (!bytes.empty()) {
+        if (opening_ && opening_->automatic && !opening_->canceled && !opening_->startupOverflow) {
+            constexpr size_t startupTxLimit = 64 * 1024;
+            auto& pending = opening_->startupTx;
+            if (bytes.size() > startupTxLimit - pending.size()) {
+                pending.clear();
+                opening_->startupOverflow = true;
+                status_ = "Startup TX buffer overflow.";
+            } else {
+                pending.insert(pending.end(), bytes.begin(), bytes.end());
+            }
+        } else if (port_ && port_->isOpen() && !port_->enqueueTx(bytes.data(), bytes.size())) {
+            openError_ = port_->error();
+            journal_.reset(SerialDirection::ComRx);
+        }
     }
     pumpCom(0);
     journal_.expire();

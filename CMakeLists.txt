@@ -40,6 +40,7 @@ add_executable(msla-display-emulator
     src/window/serial_panel.cpp
     src/window/packet_journal.cpp
     src/runtime/com_port.cpp
+    src/runtime/serial_preference.cpp
     src/runtime/runtime.cpp
     src/runtime/filesystem.cpp
     src/runtime/touch.cpp

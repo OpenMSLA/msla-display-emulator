@@ -224,6 +224,20 @@ int run() {
     setup();
     serial.afterFirmware();
 
+    sf::Text performance("FPS --  |  loop() -- us", serial.font(), 15);
+    performance.setPosition(20, 20);
+    performance.setFillColor(sf::Color(236, 241, 247));
+
+    sf::Text serialStats("Serial TX 0 B  |  RX 0 B", serial.font(), 14);
+    serialStats.setPosition(20, 44);
+    serialStats.setFillColor(sf::Color(97, 209, 195));
+
+    sf::Clock sampleClock;
+    sf::Clock loopClock;
+    sf::Time totalLoopTime;
+    unsigned frames = 0;
+    emulator::SerialByteCounts shownCounts;
+
     while (window.isOpen()) {
         sf::Event event{};
         while (window.pollEvent(event)) {
@@ -233,13 +247,36 @@ int run() {
             }
         }
         serial.beforeFirmware();
+        loopClock.restart();
         loop();
+        totalLoopTime += loopClock.getElapsedTime();
         serial.afterFirmware();
+
+        const auto counts = emulator::serialByteCounts();
+        if (counts.tx != shownCounts.tx || counts.rx != shownCounts.rx) {
+            serialStats.setString("Serial TX " + std::to_string(counts.tx) + " B  |  RX " +
+                                  std::to_string(counts.rx) + " B");
+            shownCounts = counts;
+        }
 
         window.clear(sf::Color(11, 16, 23));
         screen.draw(window);
         serial.draw(window);
+        window.draw(performance);
+        window.draw(serialStats);
         window.display();
+
+        ++frames;
+        const auto elapsed = sampleClock.getElapsedTime();
+        if (elapsed >= sf::milliseconds(500)) {
+            const auto fps = std::lround(frames / elapsed.asSeconds());
+            const auto average = std::lround(double(totalLoopTime.asMicroseconds()) / frames);
+            performance.setString("FPS " + std::to_string(fps) + "  |  loop() " +
+                                  std::to_string(average) + " us");
+            sampleClock.restart();
+            totalLoopTime = sf::Time::Zero;
+            frames = 0;
+        }
     }
     return 0;
 }

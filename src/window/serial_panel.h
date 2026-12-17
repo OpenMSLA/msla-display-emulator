@@ -25,6 +25,10 @@ public:
     void afterFirmware();
     void draw(sf::RenderTarget& target) const;
 
+    const sf::Font& font() const {
+        return font_;
+    }
+
 private:
     void drawText(sf::RenderTarget& target, const sf::String& text, sf::Vector2f position,
                   unsigned size, sf::Color color) const;
@@ -33,7 +37,7 @@ private:
     void drawSelector(sf::RenderTarget& target) const;
     void refreshPorts();
     void clickSelector(sf::Vector2f point);
-    void startOpen();
+    void startOpen(bool automatic = false);
     void finishOpen();
     void disconnect();
     bool canConnect() const;
