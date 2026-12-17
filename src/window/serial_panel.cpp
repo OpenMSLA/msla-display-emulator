@@ -1,0 +1,555 @@
+#include "serial_panel.h"
+
+#include "../runtime/host.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <config.h>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <windows.h>
+
+namespace emulator {
+namespace {
+
+const sf::FloatRect panel(524, 20, 296, 480);
+const sf::FloatRect portButton(720, 30, 84, 25);
+const sf::FloatRect clearButton(744, 87, 60, 25);
+const sf::FloatRect historyBox(540, 118, 264, 230);
+const sf::FloatRect inputBox(540, 391, 264, 31);
+const sf::FloatRect sendButton(540, 431, 76, 29);
+const sf::FloatRect replyButton(626, 431, 178, 29);
+const sf::FloatRect selectorBox(536, 109, 272, 245);
+const sf::FloatRect portList(544, 130, 256, 175);
+const sf::FloatRect refreshButton(544, 318, 72, 26);
+const sf::FloatRect connectButton(620, 318, 80, 26);
+const sf::FloatRect disconnectButton(704, 318, 96, 26);
+
+const sf::Color titleColor(236, 241, 247);
+const sf::Color textColor(190, 204, 219);
+const sf::Color accentColor(97, 209, 195);
+const sf::Color errorColor(251, 169, 135);
+const sf::Color buttonColor(46, 65, 85);
+const sf::Color fieldColor(13, 19, 28);
+
+constexpr size_t bytesPerLine = 9;
+constexpr size_t visibleLines = 12;
+constexpr size_t visiblePorts = 7;
+constexpr float portRowHeight = 25.f;
+constexpr size_t maxInput = 3072;
+constexpr std::array<uint8_t, 6> statusReply{0xFF, 0x55, 0x01, 0x00, 0x0B, 0x31};
+
+void block(sf::RenderTarget& target, const sf::FloatRect& rect, sf::Color color) {
+    sf::RectangleShape shape({rect.width, rect.height});
+    shape.setPosition(rect.left, rect.top);
+    shape.setFillColor(color);
+    target.draw(shape);
+}
+
+int hexDigit(sf::Uint32 c) {
+    if (c >= '0' && c <= '9') {
+        return int(c - '0');
+    }
+    if (c >= 'A' && c <= 'F') {
+        return 10 + int(c - 'A');
+    }
+    if (c >= 'a' && c <= 'f') {
+        return 10 + int(c - 'a');
+    }
+    return -1;
+}
+
+const char* directionLabel(SerialDirection direction) {
+    switch (direction) {
+        case SerialDirection::Tx:
+            return "TX     ";
+        case SerialDirection::ComRx:
+            return "RX COM ";
+        case SerialDirection::ManualRx:
+            return "RX MAN ";
+    }
+    return "       ";
+}
+
+const char* diagnosticLabel(PacketKind kind) {
+    switch (kind) {
+        case PacketKind::BadCrc:
+            return "[bad CRC]";
+        case PacketKind::Raw:
+            return "[raw]";
+        case PacketKind::Incomplete:
+            return "[incomplete]";
+        default:
+            return "";
+    }
+}
+
+size_t firstLineBytes(const PacketJournalEntry& entry) {
+    return entry.kind == PacketKind::Frame ? bytesPerLine : 4;
+}
+
+size_t lineCount(const PacketJournalEntry& entry) {
+    const auto rest = entry.bytes.size() - std::min(firstLineBytes(entry), entry.bytes.size());
+    return 1 + (rest + bytesPerLine - 1) / bytesPerLine;
+}
+
+std::string logLine(const PacketJournalEntry& entry, size_t line) {
+    std::string text = line == 0 ? directionLabel(entry.direction) : "       ";
+    if (entry.kind != PacketKind::Frame && line == 0) {
+        text += diagnosticLabel(entry.kind);
+        text += ' ';
+    }
+    constexpr char digits[] = "0123456789ABCDEF";
+    const size_t start = line == 0 ? 0 : firstLineBytes(entry) + (line - 1) * bytesPerLine;
+    const size_t count = line == 0 ? firstLineBytes(entry) : bytesPerLine;
+    const size_t end = std::min(start + count, entry.bytes.size());
+    for (size_t i = start; i < end; ++i) {
+        if (i != start) {
+            text += ' ';
+        }
+        text += digits[entry.bytes[i] >> 4];
+        text += digits[entry.bytes[i] & 15];
+    }
+    return text;
+}
+
+size_t lastPage(size_t count, size_t visible) {
+    return count - std::min(count, visible);
+}
+
+size_t moveOffset(size_t current, size_t last, float delta) {
+    const auto steps = static_cast<size_t>(std::ceil(std::abs(delta)));
+    return delta > 0 ? current - std::min(steps, current) : std::min(current + steps, last);
+}
+
+sf::String fromUtf8(const std::string& text) {
+    return sf::String::fromUtf8(text.begin(), text.end());
+}
+
+} // namespace
+
+struct SerialPanel::PortOpen {
+    std::wstring name;
+    std::unique_ptr<ComPort> port;
+    std::atomic_bool ready{false};
+    bool failed = false;
+    bool canceled = false;
+
+    static void CALLBACK run(PTP_CALLBACK_INSTANCE instance, void* context) {
+        std::unique_ptr<std::shared_ptr<PortOpen>> owner(
+            static_cast<std::shared_ptr<PortOpen>*>(context));
+        auto& request = **owner;
+        CallbackMayRunLong(instance);
+        try {
+            request.port->open(request.name, ORCHESTRATOR_SERIAL_BAUD_RATE);
+        } catch (...) {
+            request.failed = true;
+        }
+        request.ready.store(true, std::memory_order_release);
+    }
+};
+
+SerialPanel::SerialPanel(const std::filesystem::path& fontPath)
+    : port_(std::make_unique<ComPort>()) {
+    std::ifstream fontFile(fontPath, std::ios::binary);
+    fontBytes_.assign(std::istreambuf_iterator<char>(fontFile), std::istreambuf_iterator<char>());
+    if (fontBytes_.empty() || !font_.loadFromMemory(fontBytes_.data(), fontBytes_.size())) {
+        throw std::runtime_error("Cannot load a Windows font for the serial panel.");
+    }
+}
+
+bool SerialPanel::click(sf::Vector2f point) {
+    editing_ = false;
+    if (selectingPort_) {
+        clickSelector(point);
+        return true;
+    }
+    if (portButton.contains(point)) {
+        selectedPort_ = opening_ ? opening_->name : port_->name();
+        firstPort_ = 0;
+        refreshPorts();
+        selectingPort_ = true;
+    } else if (inputBox.contains(point)) {
+        editing_ = true;
+    } else if (sendButton.contains(point)) {
+        injectInput();
+    } else if (replyButton.contains(point)) {
+        injectReply();
+    } else if (clearButton.contains(point)) {
+        clearHistory();
+    }
+    return panel.contains(point);
+}
+
+void SerialPanel::scroll(sf::Vector2f point, float delta) {
+    if (selectingPort_) {
+        if (portList.contains(point)) {
+            firstPort_ = moveOffset(firstPort_, lastPage(ports_.size(), visiblePorts), delta);
+        }
+    } else if (historyBox.contains(point)) {
+        const auto last = lastPage(historyLines(), visibleLines);
+        const auto first = moveOffset(std::min(firstLogLine_.value_or(last), last), last, delta);
+        firstLogLine_ = first == last ? std::nullopt : std::optional{first};
+    }
+}
+
+bool SerialPanel::textEntered(sf::Uint32 character) {
+    if (selectingPort_) {
+        return true;
+    }
+    if (!editing_) {
+        return false;
+    }
+    if (character >= 32 && character != 127 && input_.size() < maxInput) {
+        input_ += character < 127 ? static_cast<char>(character) : '?';
+    }
+    return true;
+}
+
+bool SerialPanel::keyPressed(sf::Keyboard::Key key) {
+    if (selectingPort_) {
+        if (key == sf::Keyboard::Escape) {
+            selectingPort_ = false;
+        }
+        return true;
+    }
+    if (!editing_) {
+        return false;
+    }
+    if (key == sf::Keyboard::BackSpace && !input_.empty()) {
+        input_.pop_back();
+    } else if (key == sf::Keyboard::Enter) {
+        injectInput();
+    } else if (key == sf::Keyboard::Escape) {
+        blur();
+    }
+    return true;
+}
+
+void SerialPanel::blur() {
+    editing_ = false;
+    selectingPort_ = false;
+}
+
+void SerialPanel::refreshPorts() {
+    ports_ = ComPort::enumerate(listError_);
+    const auto selected = std::find(ports_.begin(), ports_.end(), selectedPort_);
+    if (selected == ports_.end()) {
+        selectedPort_.clear();
+        firstPort_ = std::min(firstPort_, lastPage(ports_.size(), visiblePorts));
+    } else {
+        const auto index = static_cast<size_t>(selected - ports_.begin());
+        firstPort_ = std::min(index, lastPage(ports_.size(), visiblePorts));
+    }
+}
+
+void SerialPanel::clickSelector(sf::Vector2f point) {
+    if (refreshButton.contains(point)) {
+        refreshPorts();
+    } else if (connectButton.contains(point) && canConnect()) {
+        startOpen();
+        selectingPort_ = false;
+    } else if (disconnectButton.contains(point) && canDisconnect()) {
+        disconnect();
+        selectingPort_ = false;
+    } else if (portList.contains(point)) {
+        const auto row = static_cast<size_t>((point.y - portList.top) / portRowHeight);
+        const auto index = firstPort_ + row;
+        if (index < ports_.size()) {
+            selectedPort_ = ports_[index];
+        }
+    } else if (!selectorBox.contains(point)) {
+        selectingPort_ = false;
+    }
+}
+
+bool SerialPanel::canConnect() const {
+    return port_ && !port_->isOpen() && !selectedPort_.empty();
+}
+
+bool SerialPanel::canDisconnect() const {
+    return opening_ ? !opening_->canceled : port_->isOpen();
+}
+
+void SerialPanel::startOpen() {
+    openError_.clear();
+    opening_ = std::make_shared<PortOpen>();
+    opening_->name = selectedPort_;
+    auto* worker = new std::shared_ptr<PortOpen>(opening_);
+    opening_->port = std::move(port_);
+    if (!TrySubmitThreadpoolCallback(PortOpen::run, worker, nullptr)) {
+        const auto error = GetLastError();
+        delete worker;
+        port_ = std::move(opening_->port);
+        opening_.reset();
+        openError_ = "Cannot start COM open (Win32 " + std::to_string(error) + ')';
+    }
+}
+
+void SerialPanel::finishOpen() {
+    if (!opening_ || !opening_->ready.load(std::memory_order_acquire)) {
+        return;
+    }
+    port_ = std::move(opening_->port);
+    if (opening_->canceled || opening_->failed) {
+        port_->close();
+    }
+    if (!opening_->canceled) {
+        openError_ = opening_->failed ? "COM initialization failed." : port_->error();
+    }
+    opening_.reset();
+}
+
+void SerialPanel::disconnect() {
+    if (opening_) {
+        opening_->canceled = true;
+    } else {
+        port_->close();
+        journal_.reset(SerialDirection::ComRx);
+        updateHistory();
+    }
+}
+
+void SerialPanel::pumpCom(size_t capacity) {
+    if (port_ && port_->isOpen()) {
+        if (!port_->poll(capacity, received_)) {
+            openError_ = port_->error();
+            journal_.reset(SerialDirection::ComRx);
+        } else if (!received_.empty()) {
+            const auto count = injectSerial(received_.data(), received_.size());
+            journal_.append(SerialDirection::ComRx, received_.data(), count);
+        }
+    }
+}
+
+void SerialPanel::beforeFirmware() {
+    finishOpen();
+    pumpCom(serialRxCapacity());
+    updateHistory();
+}
+
+void SerialPanel::afterFirmware() {
+    const auto bytes = takeSerialOutput();
+    journal_.append(SerialDirection::Tx, bytes.data(), bytes.size());
+    if (!bytes.empty() && port_ && port_->isOpen() &&
+        !port_->enqueueTx(bytes.data(), bytes.size())) {
+        openError_ = port_->error();
+        journal_.reset(SerialDirection::ComRx);
+    }
+    pumpCom(0);
+    journal_.expire();
+    updateHistory();
+}
+
+void SerialPanel::clearHistory() {
+    const auto& entries = journal_.entries();
+    hiddenEntries_ = entries.size();
+    if (!entries.empty()) {
+        hiddenTail_ = reinterpret_cast<uintptr_t>(&entries.back());
+        hiddenBytes_ = reinterpret_cast<uintptr_t>(entries.back().bytes.data());
+    }
+    firstLogLine_.reset();
+}
+
+void SerialPanel::updateHistory() {
+    // The journal only appends and evicts from the front. Keep the last hidden entry as a
+    // view boundary until it is evicted, without touching any stream's pending bytes.
+    const auto& entries = journal_.entries();
+    while (hiddenEntries_ != 0) {
+        const auto& entry = entries[hiddenEntries_ - 1];
+        if (reinterpret_cast<uintptr_t>(&entry) == hiddenTail_ &&
+            reinterpret_cast<uintptr_t>(entry.bytes.data()) == hiddenBytes_) {
+            break;
+        }
+        --hiddenEntries_;
+    }
+}
+
+size_t SerialPanel::historyLines() const {
+    const auto& entries = journal_.entries();
+    size_t lines = 0;
+    for (auto it = entries.begin() + hiddenEntries_; it != entries.end(); ++it) {
+        lines += lineCount(*it);
+    }
+    return lines;
+}
+
+void SerialPanel::injectInput() {
+    std::vector<uint8_t> bytes;
+    int high = -1;
+    for (char c : input_) {
+        if (c == ' ' && high == -1) {
+            continue;
+        }
+        const int digit = hexDigit(c);
+        if (digit < 0) {
+            high = 0;
+            break;
+        }
+        if (high == -1) {
+            high = digit;
+        } else {
+            bytes.push_back(static_cast<uint8_t>((high << 4) | digit));
+            high = -1;
+        }
+    }
+    if (high != -1 || bytes.empty()) {
+        status_ = "Enter complete hex bytes.";
+    } else if (injectManual(bytes.data(), bytes.size())) {
+        status_ = "RX: " + std::to_string(bytes.size()) + " byte(s) queued.";
+        input_.clear();
+    }
+}
+
+void SerialPanel::injectReply() {
+    if (injectManual(statusReply.data(), statusReply.size())) {
+        status_ = "RX: status reply queued.";
+    }
+}
+
+bool SerialPanel::injectManual(const uint8_t* bytes, size_t size) {
+    if (injectSerial(bytes, size) != size) {
+        status_ = "RX queue unavailable or full.";
+        return false;
+    }
+    journal_.append(SerialDirection::ManualRx, bytes, size);
+    updateHistory();
+    return true;
+}
+
+void SerialPanel::drawText(sf::RenderTarget& target, const sf::String& text, sf::Vector2f position,
+                           unsigned size, sf::Color color) const {
+    sf::Text label(text, font_, size);
+    label.setPosition(position);
+    label.setFillColor(color);
+    target.draw(label);
+}
+
+void SerialPanel::drawStatus(sf::RenderTarget& target) const {
+    if (opening_) {
+        const auto text = opening_->canceled ? L"Local (canceling open...)"
+                                             : L"Opening " + opening_->name + L"...";
+        drawText(target, text, {540, 58}, 13, accentColor);
+    } else if (port_->isOpen()) {
+        const auto baud = std::to_wstring(ORCHESTRATOR_SERIAL_BAUD_RATE);
+        drawText(target, port_->name() + L"  /  " + baud + L" 8N1", {540, 58}, 13, accentColor);
+    } else if (openError_.empty()) {
+        drawText(target, "Local", {540, 58}, 13, accentColor);
+    } else {
+        auto error = fromUtf8("Local: " + openError_);
+        const auto limit = error.getSize() > 76 ? 73 : error.getSize();
+        auto first = std::min<size_t>(38, limit);
+        while (first < limit && first > 0 && error[first] != ' ') {
+            --first;
+        }
+        if (!first) {
+            first = std::min<size_t>(38, limit);
+        }
+        drawText(target, error.substring(0, first), {540, 56}, 12, errorColor);
+        if (first < limit) {
+            const auto start = first + (error[first] == ' ');
+            auto tail = error.substring(start, std::min<size_t>(38, limit - start));
+            if (start + tail.getSize() < error.getSize()) {
+                tail = tail.substring(0, 35) + "...";
+            }
+            drawText(target, tail, {540, 70}, 12, errorColor);
+        }
+    }
+}
+
+void SerialPanel::drawHistory(sf::RenderTarget& target) const {
+    const auto total = historyLines();
+    block(target, historyBox, fieldColor);
+    if (!total) {
+        drawText(target, "No captured bytes", {549, 124}, 13, textColor);
+        return;
+    }
+    const auto last = lastPage(total, visibleLines);
+    auto skip = std::min(firstLogLine_.value_or(last), last);
+    const auto& entries = journal_.entries();
+    size_t row = 0;
+    for (auto it = entries.begin() + hiddenEntries_; it != entries.end() && row < visibleLines;
+         ++it) {
+        const auto count = lineCount(*it);
+        if (skip >= count) {
+            skip -= count;
+            continue;
+        }
+        const auto color = it->kind == PacketKind::Frame ? textColor : errorColor;
+        for (auto line = skip; line < count && row < visibleLines; ++line, ++row) {
+            drawText(target, logLine(*it, line), {549, 124 + 18.f * row}, 13, color);
+        }
+        skip = 0;
+    }
+    if (firstLogLine_) {
+        drawText(target, "(history)", {633, 91}, 13, textColor);
+    }
+}
+
+void SerialPanel::drawSelector(sf::RenderTarget& target) const {
+    block(target, selectorBox, buttonColor);
+    drawText(target, "COM ports", {544, 110}, 13, titleColor);
+    if (ports_.size() > visiblePorts) {
+        drawText(target, "Mouse wheel to scroll", {638, 110}, 12, textColor);
+    }
+    block(target, portList, fieldColor);
+    if (!listError_.empty()) {
+        drawText(target, fromUtf8(listError_).substring(0, 36), {550, 134}, 12, errorColor);
+    } else if (ports_.empty()) {
+        drawText(target, "No COM ports found", {550, 134}, 13, textColor);
+    }
+    for (size_t row = 0; row < visiblePorts && firstPort_ + row < ports_.size(); ++row) {
+        const auto& name = ports_[firstPort_ + row];
+        const float y = portList.top + portRowHeight * row;
+        if (name == selectedPort_) {
+            block(target, {portList.left, y, portList.width, portRowHeight}, buttonColor);
+        }
+        auto label = sf::String(name);
+        if (port_ && name == port_->name()) {
+            label += " (connected)";
+        }
+        if (opening_ && name == opening_->name) {
+            label += opening_->canceled ? " (canceling)" : " (opening)";
+        }
+        drawText(target, label, {550, y + 3}, 14, titleColor);
+    }
+
+    const auto button = [&](const sf::FloatRect& rect, const char* text, bool enabled) {
+        block(target, rect, enabled ? fieldColor : sf::Color(32, 46, 61));
+        drawText(target, text, {rect.left + 7, rect.top + 4}, 13, enabled ? titleColor : textColor);
+    };
+    button(refreshButton, "Refresh", true);
+    button(connectButton, "Connect", canConnect());
+    button(disconnectButton, "Disconnect", canDisconnect());
+}
+
+void SerialPanel::draw(sf::RenderTarget& target) const {
+    block(target, panel, sf::Color(23, 31, 43));
+    drawText(target, "Serial", {540, 32}, 17, titleColor);
+    block(target, portButton, buttonColor);
+    drawText(target, "Port...", {735, 34}, 14, titleColor);
+    drawStatus(target);
+    drawText(target, "Packet log", {540, 91}, 13, accentColor);
+    block(target, clearButton, buttonColor);
+    drawText(target, "Clear", {752, 91}, 13, titleColor);
+    drawHistory(target);
+
+    drawText(target, "Inject local RX (hex)", {540, 362}, 14, accentColor);
+    block(target, inputBox, editing_ ? sf::Color(42, 59, 78) : fieldColor);
+    const auto offset = input_.size() > 29 ? input_.size() - 29 : 0;
+    const auto visible = input_.empty() && !editing_ ? "FF 55 01 00 0B 31" : input_.substr(offset);
+    drawText(target, visible + (editing_ ? "_" : ""), {548, 396}, 13, textColor);
+    block(target, sendButton, buttonColor);
+    block(target, replyButton, buttonColor);
+    drawText(target, "Send", {555, 435}, 14, titleColor);
+    drawText(target, "Reply OK (0B)", {642, 435}, 14, titleColor);
+    drawText(target, status_, {540, 469}, 13, textColor);
+    if (selectingPort_) {
+        drawSelector(target);
+    }
+}
+
+} // namespace emulator
