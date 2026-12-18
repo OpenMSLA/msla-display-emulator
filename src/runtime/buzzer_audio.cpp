@@ -37,7 +37,8 @@ using AudioQueue = std::array<AudioBlock, blockCount>;
 
 class PlaybackQueue {
 public:
-    explicit PlaybackQueue(AudioQueue& blocks) : blocks_(blocks) {}
+    explicit PlaybackQueue(AudioQueue& blocks) :
+        blocks_(blocks) {}
 
     AudioBlock* nextBlock() {
         return queued_ < blocks_.size() ? &blocks_[(head_ + queued_) % blocks_.size()] : nullptr;
@@ -66,10 +67,10 @@ public:
     void finish(HWAVEOUT device) {
         MMTIME position{};
         position.wType = TIME_SAMPLES;
-        const bool havePosition = queued_ &&
-                                  waveOutGetPosition(device, &position, sizeof(position)) ==
-                                      MMSYSERR_NOERROR &&
-                                  position.wType == TIME_SAMPLES;
+        const bool havePosition =
+            queued_ &&
+            waveOutGetPosition(device, &position, sizeof(position)) == MMSYSERR_NOERROR &&
+            position.wType == TIME_SAMPLES;
         collectCompleted();
         if (queued_ && havePosition) {
             DWORD uncollectedSamples = position.u.sample - completedSamples_;
@@ -92,7 +93,9 @@ public:
         completedSamples_ = 0;
     }
 
-    const BuzzerPlaybackInfo& info() const { return info_; }
+    const BuzzerPlaybackInfo& info() const {
+        return info_;
+    }
 
 private:
     void changeFrequency(double frequency) {
@@ -176,7 +179,11 @@ private:
         format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
 
         HWAVEOUT device = nullptr;
-        if (waveOutOpen(&device, WAVE_MAPPER, &format, reinterpret_cast<DWORD_PTR>(event_), 0,
+        if (waveOutOpen(&device,
+                        WAVE_MAPPER,
+                        &format,
+                        reinterpret_cast<DWORD_PTR>(event_),
+                        0,
                         CALLBACK_EVENT) != MMSYSERR_NOERROR) {
             return;
         }
@@ -288,6 +295,8 @@ void setBuzzerTone(double frequency, double duty, uint32_t durationMs) {
     buzzerAudio().set({frequency, duty, durationMs});
 }
 
-BuzzerPlaybackInfo buzzerPlaybackInfo() { return buzzerAudio().playbackInfo(); }
+BuzzerPlaybackInfo buzzerPlaybackInfo() {
+    return buzzerAudio().playbackInfo();
+}
 
 } // namespace emulator

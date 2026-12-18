@@ -161,8 +161,8 @@ void TFT_eSPI::fillSmoothCircle(int32_t x, int32_t y, int32_t r, uint32_t color,
     }
 }
 
-void TFT_eSPI::fillSmoothRoundRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t r,
-                                   uint32_t color, uint32_t bg) {
+void TFT_eSPI::fillSmoothRoundRect(
+    int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint32_t color, uint32_t bg) {
     if (w <= 0 || h <= 0) {
         return;
     }

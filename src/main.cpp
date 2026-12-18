@@ -95,15 +95,15 @@ public:
 
     void drawZoom(sf::RenderTarget& target, const sf::Font& font) const {
         const auto textColor = sf::Color(236, 241, 247);
-        const auto drawCentered = [&](const std::string& label, sf::FloatRect rect,
-                                      sf::Color color) {
-            sf::Text text(label, font, 14);
-            const auto ink = text.getLocalBounds();
-            text.setPosition(std::round(rect.left + (rect.width - ink.width) / 2 - ink.left),
-                             std::round(rect.top + (rect.height - ink.height) / 2 - ink.top));
-            text.setFillColor(color);
-            target.draw(text);
-        };
+        const auto drawCentered =
+            [&](const std::string& label, sf::FloatRect rect, sf::Color color) {
+                sf::Text text(label, font, 14);
+                const auto ink = text.getLocalBounds();
+                text.setPosition(std::round(rect.left + (rect.width - ink.width) / 2 - ink.left),
+                                 std::round(rect.top + (rect.height - ink.height) / 2 - ink.top));
+                text.setFillColor(color);
+                target.draw(text);
+            };
         const auto drawButton = [&](sf::FloatRect rect, const std::string& label, bool enabled) {
             sf::RectangleShape button({rect.width, rect.height});
             button.setPosition(rect.left, rect.top);
@@ -177,10 +177,10 @@ public:
             release();
             return;
         }
-        const int32_t x = std::clamp(int32_t((point.x - rect.left) * tft.width() / rect.width), 0,
-                                     tft.width() - 1);
-        const int32_t y = std::clamp(int32_t((point.y - rect.top) * tft.height() / rect.height), 0,
-                                     tft.height() - 1);
+        const int32_t x = std::clamp(
+            int32_t((point.x - rect.left) * tft.width() / rect.width), 0, tft.width() - 1);
+        const int32_t y = std::clamp(
+            int32_t((point.y - rect.top) * tft.height() / rect.height), 0, tft.height() - 1);
         const auto [panelX, panelY] = tft.panelPosition(x, y);
         rawX_ = static_cast<uint16_t>(panelX + 1);
         rawY_ = static_cast<uint16_t>(panelY);
@@ -238,7 +238,9 @@ void layoutWindow(sf::RenderWindow& window, DisplayView& screen, emulator::Seria
     serial.resize(canvas, screen.serialPanelLeft());
 }
 
-void processEvent(sf::RenderWindow& window, const sf::Event& event, DisplayView& screen,
+void processEvent(sf::RenderWindow& window,
+                  const sf::Event& event,
+                  DisplayView& screen,
                   emulator::SerialPanel& serial) {
     switch (event.type) {
         case sf::Event::Closed:

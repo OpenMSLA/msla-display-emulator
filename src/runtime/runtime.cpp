@@ -66,8 +66,8 @@ void updateBuzzerPwm(uint8_t index) {
 
 HardwareSerial Serial(0);
 
-String::String(float value, unsigned char decimalPlaces)
-    : String(static_cast<double>(value), decimalPlaces) {}
+String::String(float value, unsigned char decimalPlaces) :
+    String(static_cast<double>(value), decimalPlaces) {}
 
 String::String(double value, unsigned char decimalPlaces) {
     char buffer[580];
@@ -135,8 +135,8 @@ uint32_t ledcWriteNote(uint8_t channel, note_t note, uint8_t octave) {
     if (octave > 8 || note >= NOTE_MAX) {
         return 0;
     }
-    constexpr uint16_t noteFrequencyBase[] = {4186, 4435, 4699, 4978, 5274, 5588,
-                                              5920, 6272, 6645, 7040, 7459, 7902};
+    constexpr uint16_t noteFrequencyBase[] = {
+        4186, 4435, 4699, 4978, 5274, 5588, 5920, 6272, 6645, 7040, 7459, 7902};
     return ledcWriteTone(channel, noteFrequencyBase[note] / (1u << (8 - octave)));
 }
 

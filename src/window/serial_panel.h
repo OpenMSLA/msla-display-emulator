@@ -31,8 +31,11 @@ public:
     }
 
 private:
-    void drawText(sf::RenderTarget& target, const sf::String& text, sf::Vector2f position,
-                  unsigned size, sf::Color color) const;
+    void drawText(sf::RenderTarget& target,
+                  const sf::String& text,
+                  sf::Vector2f position,
+                  unsigned size,
+                  sf::Color color) const;
     void drawStatus(sf::RenderTarget& target) const;
     void drawHistory(sf::RenderTarget& target) const;
     void drawSelector(sf::RenderTarget& target) const;

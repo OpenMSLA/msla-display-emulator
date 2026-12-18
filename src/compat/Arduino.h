@@ -24,21 +24,26 @@ class String {
 public:
     String() = default;
 
-    String(const char* value) : value_(value ? value : "") {}
+    String(const char* value) :
+        value_(value ? value : "") {}
 
-    explicit String(char value) : value_(1, value) {}
+    explicit String(char value) :
+        value_(1, value) {}
 
-    template <class T, std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, char> &&
-                                            !std::is_same_v<T, bool>,
-                                        int> = 0>
+    template <class T,
+              std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, char> &&
+                                   !std::is_same_v<T, bool>,
+                               int> = 0>
     explicit String(T value, unsigned char base = 10) {
         char buffer[66];
         if (base < 2 || base > 36) {
             base = 10;
         }
         auto result = base == 10 ? std::to_chars(buffer, buffer + sizeof(buffer), value, base)
-                                 : std::to_chars(buffer, buffer + sizeof(buffer),
-                                                 static_cast<std::make_unsigned_t<T>>(value), base);
+                                 : std::to_chars(buffer,
+                                                 buffer + sizeof(buffer),
+                                                 static_cast<std::make_unsigned_t<T>>(value),
+                                                 base);
         value_.assign(buffer, result.ptr);
     }
 
@@ -113,7 +118,8 @@ public:
     }
 
 private:
-    explicit String(std::string value) : value_(std::move(value)) {}
+    explicit String(std::string value) :
+        value_(std::move(value)) {}
 
     std::string value_;
 };

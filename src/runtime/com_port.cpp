@@ -16,7 +16,12 @@ constexpr size_t txLimit = 64 * 1024;
 std::string windowsError(std::string operation, DWORD code) {
     std::array<wchar_t, 512> message{};
     DWORD length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                                  nullptr, code, 0, message.data(), message.size(), nullptr);
+                                  nullptr,
+                                  code,
+                                  0,
+                                  message.data(),
+                                  message.size(),
+                                  nullptr);
     while (length && (message[length - 1] == L'\r' || message[length - 1] == L'\n' ||
                       message[length - 1] == L' ')) {
         --length;
@@ -24,8 +29,8 @@ std::string windowsError(std::string operation, DWORD code) {
     operation += " (Win32 " + std::to_string(code) + ')';
     if (length) {
         std::array<char, 2048> utf8{};
-        const int chars = WideCharToMultiByte(CP_UTF8, 0, message.data(), length, utf8.data(),
-                                              utf8.size(), nullptr, nullptr);
+        const int chars = WideCharToMultiByte(
+            CP_UTF8, 0, message.data(), length, utf8.data(), utf8.size(), nullptr, nullptr);
         if (chars) {
             operation.append(": ").append(utf8.data(), chars);
         }
@@ -37,8 +42,8 @@ bool isPortName(std::wstring_view name) {
     return name.size() > 3 && (name[0] == L'C' || name[0] == L'c') &&
            (name[1] == L'O' || name[1] == L'o') && (name[2] == L'M' || name[2] == L'm') &&
            name[3] >= L'1' && name[3] <= L'9' &&
-           std::all_of(name.begin() + 4, name.end(),
-                       [](wchar_t c) { return c >= L'0' && c <= L'9'; });
+           std::all_of(
+               name.begin() + 4, name.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; });
 }
 
 struct Operation {
@@ -127,7 +132,8 @@ struct ComPort::State {
     std::string error;
 };
 
-ComPort::ComPort() : state_(std::make_unique<State>()) {}
+ComPort::ComPort() :
+    state_(std::make_unique<State>()) {}
 
 ComPort::~ComPort() {
     close();
@@ -178,8 +184,13 @@ bool ComPort::open(std::wstring_view name, uint32_t baud) {
     if (!session->cleanup) {
         return fail(windowsError("CreateThreadpoolWork", GetLastError()));
     }
-    const HANDLE port = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                                    OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    const HANDLE port = CreateFileW(path.c_str(),
+                                    GENERIC_READ | GENERIC_WRITE,
+                                    0,
+                                    nullptr,
+                                    OPEN_EXISTING,
+                                    FILE_FLAG_OVERLAPPED,
+                                    nullptr);
     if (port == INVALID_HANDLE_VALUE) {
         const DWORD code = GetLastError();
         return fail(

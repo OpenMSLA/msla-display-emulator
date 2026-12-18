@@ -52,7 +52,9 @@ void PacketJournal::append(SerialDirection direction, const uint8_t* data, size_
     append(direction, data, size, Clock::now());
 }
 
-void PacketJournal::append(SerialDirection direction, const uint8_t* data, size_t size,
+void PacketJournal::append(SerialDirection direction,
+                           const uint8_t* data,
+                           size_t size,
                            Clock::time_point now) {
     if (size == 0) {
         return;
@@ -168,7 +170,9 @@ void PacketJournal::recoverIncomplete(SerialDirection direction, const uint8_t* 
     }
 }
 
-void PacketJournal::addEntry(SerialDirection direction, PacketKind kind, const uint8_t* data,
+void PacketJournal::addEntry(SerialDirection direction,
+                             PacketKind kind,
+                             const uint8_t* data,
                              size_t size) {
     entries_.push_back({direction, kind, {data, data + size}});
     if (entries_.size() > maxEntries) {

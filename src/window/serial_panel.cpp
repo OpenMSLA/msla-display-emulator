@@ -153,8 +153,8 @@ struct SerialPanel::PortOpen {
     }
 };
 
-SerialPanel::SerialPanel(const std::filesystem::path& fontPath)
-    : port_(std::make_unique<ComPort>()) {
+SerialPanel::SerialPanel(const std::filesystem::path& fontPath) :
+    port_(std::make_unique<ComPort>()) {
     std::ifstream fontFile(fontPath, std::ios::binary);
     fontBytes_.assign(std::istreambuf_iterator<char>(fontFile), std::istreambuf_iterator<char>());
     if (fontBytes_.empty() || !font_.loadFromMemory(fontBytes_.data(), fontBytes_.size())) {
@@ -478,8 +478,11 @@ bool SerialPanel::injectManual(const uint8_t* bytes, size_t size) {
     return true;
 }
 
-void SerialPanel::drawText(sf::RenderTarget& target, const sf::String& text, sf::Vector2f position,
-                           unsigned size, sf::Color color) const {
+void SerialPanel::drawText(sf::RenderTarget& target,
+                           const sf::String& text,
+                           sf::Vector2f position,
+                           unsigned size,
+                           sf::Color color) const {
     sf::Text label(text, font_, size);
     label.setPosition(position);
     label.setFillColor(color);
@@ -542,8 +545,11 @@ void SerialPanel::drawHistory(sf::RenderTarget& target) const {
         }
         const auto color = it->kind == PacketKind::Frame ? textColor : errorColor;
         for (auto line = skip; line < count && row < visible; ++line, ++row) {
-            drawText(target, logLine(*it, line, columns),
-                     {origin.x, origin.y + logLineHeight * row}, logFontSize, color);
+            drawText(target,
+                     logLine(*it, line, columns),
+                     {origin.x, origin.y + logLineHeight * row},
+                     logFontSize,
+                     color);
         }
         skip = 0;
     }
@@ -561,8 +567,8 @@ void SerialPanel::drawSelector(sf::RenderTarget& target) const {
     }
     block(target, list, fieldColor);
     if (!listError_.empty()) {
-        drawText(target, fromUtf8(listError_).substring(0, 36), {list.left + 6, 134}, 12,
-                 errorColor);
+        drawText(
+            target, fromUtf8(listError_).substring(0, 36), {list.left + 6, 134}, 12, errorColor);
     } else if (ports_.empty()) {
         drawText(target, "No COM ports found", {list.left + 6, 134}, 13, textColor);
     }
@@ -596,29 +602,41 @@ void SerialPanel::draw(sf::RenderTarget& target) const {
     block(target, layout.panel, sf::Color(23, 31, 43));
     drawText(target, "Serial", {layout.historyBox.left, 32}, 17, titleColor);
     block(target, layout.portButton, buttonColor);
-    drawText(target, "Port...", {layout.portButton.left + 15, layout.portButton.top + 4}, 14,
+    drawText(target,
+             "Port...",
+             {layout.portButton.left + 15, layout.portButton.top + 4},
+             14,
              titleColor);
     drawStatus(target);
     drawText(target, "Packet log", {layout.historyBox.left, 91}, 13, accentColor);
     block(target, layout.clearButton, buttonColor);
-    drawText(target, "Clear", {layout.clearButton.left + 8, layout.clearButton.top + 4}, 13,
-             titleColor);
+    drawText(
+        target, "Clear", {layout.clearButton.left + 8, layout.clearButton.top + 4}, 13, titleColor);
     drawHistory(target);
 
-    drawText(target, "Inject local RX (hex)", {layout.inputBox.left, layout.inputBox.top - 29}, 14,
+    drawText(target,
+             "Inject local RX (hex)",
+             {layout.inputBox.left, layout.inputBox.top - 29},
+             14,
              accentColor);
     block(target, layout.inputBox, editing_ ? sf::Color(42, 59, 78) : fieldColor);
     const auto inputColumns = layout.logColumns - 1;
     const auto offset = input_.size() - std::min(input_.size(), inputColumns);
     const auto visible = input_.empty() && !editing_ ? "FF 55 01 00 0B 31" : input_.substr(offset);
-    drawText(target, visible + (editing_ ? "_" : ""),
-             {layout.inputBox.left + 8, layout.inputBox.top + 5}, logFontSize, textColor);
+    drawText(target,
+             visible + (editing_ ? "_" : ""),
+             {layout.inputBox.left + 8, layout.inputBox.top + 5},
+             logFontSize,
+             textColor);
     block(target, layout.sendButton, buttonColor);
     block(target, layout.replyButton, buttonColor);
-    drawText(target, "Send", {layout.sendButton.left + 15, layout.sendButton.top + 4}, 14,
+    drawText(
+        target, "Send", {layout.sendButton.left + 15, layout.sendButton.top + 4}, 14, titleColor);
+    drawText(target,
+             "Reply OK (0B)",
+             {layout.replyButton.left + 16, layout.replyButton.top + 4},
+             14,
              titleColor);
-    drawText(target, "Reply OK (0B)", {layout.replyButton.left + 16, layout.replyButton.top + 4},
-             14, titleColor);
     drawText(target, status_, {layout.inputBox.left, layout.sendButton.top + 38}, 13, textColor);
     if (selectingPort_) {
         drawSelector(target);

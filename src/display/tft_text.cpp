@@ -82,8 +82,11 @@ int16_t TFT_eSPI::drawString(const char* text, int32_t x, int32_t y, uint8_t fon
                 for (int32_t row = 0; row < 8; ++row) {
                     const bool foreground = (bits & (1u << row)) != 0;
                     if (foreground || textBackground_ != textColor_) {
-                        fillRect(x + advance + column * textsize, y + row * textsize, textsize,
-                                 textsize, foreground ? textColor_ : textBackground_);
+                        fillRect(x + advance + column * textsize,
+                                 y + row * textsize,
+                                 textsize,
+                                 textsize,
+                                 foreground ? textColor_ : textBackground_);
                     }
                 }
             }

@@ -12,7 +12,8 @@ Clip clip(int32_t x, int32_t y, int32_t w, int32_t h, int16_t width, int16_t hei
     if (w <= 0 || h <= 0) {
         return {};
     }
-    return {std::max(0, x), std::max(0, y),
+    return {std::max(0, x),
+            std::max(0, y),
             static_cast<int32_t>(std::min<int64_t>(width, int64_t(x) + w)),
             static_cast<int32_t>(std::min<int64_t>(height, int64_t(y) + h))};
 }
@@ -22,9 +23,10 @@ uint16_t byteSwap(uint16_t color) {
 }
 } // namespace
 
-TFT_eSPI::TFT_eSPI(int16_t width, int16_t height)
-    : nativeWidth_(std::max<int16_t>(0, width)), nativeHeight_(std::max<int16_t>(0, height)),
-      pixels_(size_t(nativeWidth_) * nativeHeight_) {}
+TFT_eSPI::TFT_eSPI(int16_t width, int16_t height) :
+    nativeWidth_(std::max<int16_t>(0, width)),
+    nativeHeight_(std::max<int16_t>(0, height)),
+    pixels_(size_t(nativeWidth_) * nativeHeight_) {}
 
 void TFT_eSPI::init(uint8_t) {
     setRotation(rotation_);
@@ -97,7 +99,12 @@ void TFT_eSPI::readRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t* da
     }
 }
 
-void TFT_eSPI::blit(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data, bool swap,
+void TFT_eSPI::blit(int32_t x,
+                    int32_t y,
+                    int32_t w,
+                    int32_t h,
+                    const uint16_t* data,
+                    bool swap,
                     int32_t transparent) {
     const auto area = clip(x, y, w, h, width(), height());
     if (!data || area.left >= area.right || area.top >= area.bottom) {
@@ -127,13 +134,13 @@ void TFT_eSPI::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint1
     blit(x, y, w, h, data, swapBytes_);
 }
 
-void TFT_eSPI::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t* data,
-                         uint16_t transparent) {
+void TFT_eSPI::pushImage(
+    int32_t x, int32_t y, int32_t w, int32_t h, uint16_t* data, uint16_t transparent) {
     blit(x, y, w, h, data, swapBytes_, transparent);
 }
 
-void TFT_eSPI::pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data,
-                         uint16_t transparent) {
+void TFT_eSPI::pushImage(
+    int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data, uint16_t transparent) {
     blit(x, y, w, h, data, swapBytes_, transparent);
 }
 

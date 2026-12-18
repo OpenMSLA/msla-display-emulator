@@ -68,17 +68,17 @@ public:
     virtual int16_t height() const;
 
     virtual void drawPixel(int32_t x, int32_t y, uint32_t color);
-    uint16_t drawPixel(int32_t x, int32_t y, uint32_t color, uint8_t alpha,
-                       uint32_t bg = 0x00FFFFFF);
+    uint16_t
+    drawPixel(int32_t x, int32_t y, uint32_t color, uint8_t alpha, uint32_t bg = 0x00FFFFFF);
     uint16_t readPixel(int32_t x, int32_t y);
     void readRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t* data);
     void pushRect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t* data);
     void pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t* data);
     void pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data);
-    void pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t* data,
-                   uint16_t transparent);
-    void pushImage(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data,
-                   uint16_t transparent);
+    void
+    pushImage(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t* data, uint16_t transparent);
+    void pushImage(
+        int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data, uint16_t transparent);
 
     void setSwapBytes(bool swap) {
         swapBytes_ = swap;
@@ -96,9 +96,14 @@ public:
     virtual void drawLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t color);
     void drawCircle(int32_t x, int32_t y, int32_t r, uint32_t color);
     void fillCircle(int32_t x, int32_t y, int32_t r, uint32_t color);
-    void fillSmoothCircle(int32_t x, int32_t y, int32_t r, uint32_t color,
-                          uint32_t bg = 0x00FFFFFF);
-    void fillSmoothRoundRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint32_t color,
+    void
+    fillSmoothCircle(int32_t x, int32_t y, int32_t r, uint32_t color, uint32_t bg = 0x00FFFFFF);
+    void fillSmoothRoundRect(int32_t x,
+                             int32_t y,
+                             int32_t w,
+                             int32_t h,
+                             int32_t r,
+                             uint32_t color,
                              uint32_t bg = 0x00FFFFFF);
 
     void setTextSize(uint8_t size);
@@ -131,7 +136,12 @@ public:
 private:
     bool contains(int32_t x, int32_t y) const;
     size_t index(int32_t x, int32_t y) const;
-    void blit(int32_t x, int32_t y, int32_t w, int32_t h, const uint16_t* data, bool swap,
+    void blit(int32_t x,
+              int32_t y,
+              int32_t w,
+              int32_t h,
+              const uint16_t* data,
+              bool swap,
               int32_t transparent = -1);
 
     int16_t nativeWidth_;

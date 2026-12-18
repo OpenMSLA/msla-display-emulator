@@ -7,10 +7,11 @@ inline constexpr uint32_t SERIAL_8N1 = 0x800001c;
 
 class HardwareSerial {
 public:
-    explicit constexpr HardwareSerial(uint8_t port) : port_(port) {}
+    explicit constexpr HardwareSerial(uint8_t port) :
+        port_(port) {}
 
-    void begin(unsigned long baud, uint32_t config = SERIAL_8N1, int8_t rxPin = -1,
-               int8_t txPin = -1);
+    void
+    begin(unsigned long baud, uint32_t config = SERIAL_8N1, int8_t rxPin = -1, int8_t txPin = -1);
     void end();
     size_t setRxBufferSize(size_t size);
     int available();
