@@ -16,7 +16,7 @@ class SerialPanel {
 public:
     explicit SerialPanel(const std::filesystem::path& fontPath);
 
-    void resize(sf::Vector2f canvasSize);
+    void resize(sf::Vector2f canvasSize, float left);
     bool click(sf::Vector2f point);
     void scroll(sf::Vector2f point, float delta);
     bool textEntered(sf::Uint32 character);
@@ -61,6 +61,11 @@ private:
         sf::FloatRect inputBox;
         sf::FloatRect sendButton;
         sf::FloatRect replyButton;
+        sf::FloatRect selectorBox;
+        sf::FloatRect portList;
+        sf::FloatRect refreshButton;
+        sf::FloatRect connectButton;
+        sf::FloatRect disconnectButton;
         size_t visibleLines;
         size_t logColumns;
     };

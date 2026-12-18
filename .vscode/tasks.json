@@ -1,0 +1,25 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Run",
+            "detail": "Run",
+            "type": "shell",
+            "command": "cmake --build build --parallel; if ($?) { .\\build\\msla-display-emulator.exe }",
+            "args": [
+            ],
+            "group": {
+                "kind": "none",
+                "isDefault": true
+            },
+            "runOptions": {
+                "reevaluateOnRerun": true
+            },
+            "options": {
+                "statusbar": {
+                    "label": "$(debug-start) Run"
+                }
+            }
+        }
+    ]
+}

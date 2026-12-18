@@ -16,12 +16,6 @@
 namespace emulator {
 namespace {
 
-const sf::FloatRect selectorBox(536, 109, 272, 245);
-const sf::FloatRect portList(544, 130, 256, 175);
-const sf::FloatRect refreshButton(544, 318, 72, 26);
-const sf::FloatRect connectButton(620, 318, 80, 26);
-const sf::FloatRect disconnectButton(704, 318, 96, 26);
-
 const sf::Color titleColor(236, 241, 247);
 const sf::Color textColor(190, 204, 219);
 const sf::Color accentColor(97, 209, 195);
@@ -172,16 +166,26 @@ SerialPanel::SerialPanel(const std::filesystem::path& fontPath)
     }
 }
 
-void SerialPanel::resize(sf::Vector2f canvasSize) {
+void SerialPanel::resize(sf::Vector2f canvasSize, float left) {
     const auto right = canvasSize.x - 36;
     const auto bottom = canvasSize.y - 20;
-    layout_.panel = {524, 20, canvasSize.x - 544, canvasSize.y - 40};
+    const sf::FloatRect panel(left, 20, canvasSize.x - left - 20, canvasSize.y - 40);
+    if (layout_.panel == panel) {
+        return;
+    }
+    const auto contentLeft = left + 16;
+    layout_.panel = panel;
     layout_.portButton = {right - 84, 30, 84, 25};
     layout_.clearButton = {right - 60, 87, 60, 25};
-    layout_.historyBox = {540, 118, right - 540, bottom - 270};
-    layout_.inputBox = {540, bottom - 109, right - 540, 31};
-    layout_.sendButton = {540, bottom - 69, 76, 29};
-    layout_.replyButton = {626, bottom - 69, 178, 29};
+    layout_.historyBox = {contentLeft, 118, right - contentLeft, bottom - 270};
+    layout_.inputBox = {contentLeft, bottom - 109, right - contentLeft, 31};
+    layout_.sendButton = {contentLeft, bottom - 69, 76, 29};
+    layout_.replyButton = {contentLeft + 86, bottom - 69, 178, 29};
+    layout_.selectorBox = {left + 12, 109, 272, 245};
+    layout_.portList = {left + 20, 130, 256, 175};
+    layout_.refreshButton = {left + 20, 318, 72, 26};
+    layout_.connectButton = {left + 96, 318, 80, 26};
+    layout_.disconnectButton = {left + 180, 318, 96, 26};
     layout_.visibleLines = static_cast<size_t>((layout_.historyBox.height - 14) / logLineHeight);
     const float advance = font_.getGlyph('0', logFontSize, false).advance;
     layout_.logColumns = static_cast<size_t>((layout_.historyBox.width - 18) / advance);
@@ -218,7 +222,7 @@ bool SerialPanel::click(sf::Vector2f point) {
 
 void SerialPanel::scroll(sf::Vector2f point, float delta) {
     if (selectingPort_) {
-        if (portList.contains(point)) {
+        if (layout_.portList.contains(point)) {
             firstPort_ = moveOffset(firstPort_, lastPage(ports_.size(), visiblePorts), delta);
         }
     } else if (layout_.historyBox.contains(point)) {
@@ -279,21 +283,21 @@ void SerialPanel::refreshPorts() {
 }
 
 void SerialPanel::clickSelector(sf::Vector2f point) {
-    if (refreshButton.contains(point)) {
+    if (layout_.refreshButton.contains(point)) {
         refreshPorts();
-    } else if (connectButton.contains(point) && canConnect()) {
+    } else if (layout_.connectButton.contains(point) && canConnect()) {
         startOpen();
         selectingPort_ = false;
-    } else if (disconnectButton.contains(point) && canDisconnect()) {
+    } else if (layout_.disconnectButton.contains(point) && canDisconnect()) {
         disconnect();
         selectingPort_ = false;
-    } else if (portList.contains(point)) {
-        const auto row = static_cast<size_t>((point.y - portList.top) / portRowHeight);
+    } else if (layout_.portList.contains(point)) {
+        const auto row = static_cast<size_t>((point.y - layout_.portList.top) / portRowHeight);
         const auto index = firstPort_ + row;
         if (index < ports_.size()) {
             selectedPort_ = ports_[index];
         }
-    } else if (!selectorBox.contains(point)) {
+    } else if (!layout_.selectorBox.contains(point)) {
         selectingPort_ = false;
     }
 }
@@ -483,15 +487,16 @@ void SerialPanel::drawText(sf::RenderTarget& target, const sf::String& text, sf:
 }
 
 void SerialPanel::drawStatus(sf::RenderTarget& target) const {
+    const auto left = layout_.historyBox.left;
     if (opening_) {
         const auto text = opening_->canceled ? L"Local (canceling open...)"
                                              : L"Opening " + opening_->name + L"...";
-        drawText(target, text, {540, 58}, 13, accentColor);
+        drawText(target, text, {left, 58}, 13, accentColor);
     } else if (port_->isOpen()) {
         const auto baud = std::to_wstring(ORCHESTRATOR_SERIAL_BAUD_RATE);
-        drawText(target, port_->name() + L"  /  " + baud + L" 8N1", {540, 58}, 13, accentColor);
+        drawText(target, port_->name() + L"  /  " + baud + L" 8N1", {left, 58}, 13, accentColor);
     } else if (openError_.empty()) {
-        drawText(target, "Local", {540, 58}, 13, accentColor);
+        drawText(target, "Local", {left, 58}, 13, accentColor);
     } else {
         auto error = fromUtf8("Local: " + openError_);
         const auto limit = error.getSize() > 76 ? 73 : error.getSize();
@@ -502,14 +507,14 @@ void SerialPanel::drawStatus(sf::RenderTarget& target) const {
         if (!first) {
             first = std::min<size_t>(38, limit);
         }
-        drawText(target, error.substring(0, first), {540, 56}, 12, errorColor);
+        drawText(target, error.substring(0, first), {left, 56}, 12, errorColor);
         if (first < limit) {
             const auto start = first + (error[first] == ' ');
             auto tail = error.substring(start, std::min<size_t>(38, limit - start));
             if (start + tail.getSize() < error.getSize()) {
                 tail = tail.substring(0, 35) + "...";
             }
-            drawText(target, tail, {540, 70}, 12, errorColor);
+            drawText(target, tail, {left, 70}, 12, errorColor);
         }
     }
 }
@@ -543,27 +548,29 @@ void SerialPanel::drawHistory(sf::RenderTarget& target) const {
         skip = 0;
     }
     if (firstLogLine_) {
-        drawText(target, "(history)", {633, 91}, 13, textColor);
+        drawText(target, "(history)", {box.left + 93, 91}, 13, textColor);
     }
 }
 
 void SerialPanel::drawSelector(sf::RenderTarget& target) const {
-    block(target, selectorBox, buttonColor);
-    drawText(target, "COM ports", {544, 110}, 13, titleColor);
+    const auto& list = layout_.portList;
+    block(target, layout_.selectorBox, buttonColor);
+    drawText(target, "COM ports", {list.left, 110}, 13, titleColor);
     if (ports_.size() > visiblePorts) {
-        drawText(target, "Mouse wheel to scroll", {638, 110}, 12, textColor);
+        drawText(target, "Mouse wheel to scroll", {list.left + 94, 110}, 12, textColor);
     }
-    block(target, portList, fieldColor);
+    block(target, list, fieldColor);
     if (!listError_.empty()) {
-        drawText(target, fromUtf8(listError_).substring(0, 36), {550, 134}, 12, errorColor);
+        drawText(target, fromUtf8(listError_).substring(0, 36), {list.left + 6, 134}, 12,
+                 errorColor);
     } else if (ports_.empty()) {
-        drawText(target, "No COM ports found", {550, 134}, 13, textColor);
+        drawText(target, "No COM ports found", {list.left + 6, 134}, 13, textColor);
     }
     for (size_t row = 0; row < visiblePorts && firstPort_ + row < ports_.size(); ++row) {
         const auto& name = ports_[firstPort_ + row];
-        const float y = portList.top + portRowHeight * row;
+        const float y = list.top + portRowHeight * row;
         if (name == selectedPort_) {
-            block(target, {portList.left, y, portList.width, portRowHeight}, buttonColor);
+            block(target, {list.left, y, list.width, portRowHeight}, buttonColor);
         }
         auto label = sf::String(name);
         if (port_ && name == port_->name()) {
@@ -572,27 +579,27 @@ void SerialPanel::drawSelector(sf::RenderTarget& target) const {
         if (opening_ && name == opening_->name) {
             label += opening_->canceled ? " (canceling)" : " (opening)";
         }
-        drawText(target, label, {550, y + 3}, 14, titleColor);
+        drawText(target, label, {list.left + 6, y + 3}, 14, titleColor);
     }
 
     const auto button = [&](const sf::FloatRect& rect, const char* text, bool enabled) {
         block(target, rect, enabled ? fieldColor : sf::Color(32, 46, 61));
         drawText(target, text, {rect.left + 7, rect.top + 4}, 13, enabled ? titleColor : textColor);
     };
-    button(refreshButton, "Refresh", true);
-    button(connectButton, "Connect", canConnect());
-    button(disconnectButton, "Disconnect", canDisconnect());
+    button(layout_.refreshButton, "Refresh", true);
+    button(layout_.connectButton, "Connect", canConnect());
+    button(layout_.disconnectButton, "Disconnect", canDisconnect());
 }
 
 void SerialPanel::draw(sf::RenderTarget& target) const {
     const auto& layout = layout_;
     block(target, layout.panel, sf::Color(23, 31, 43));
-    drawText(target, "Serial", {540, 32}, 17, titleColor);
+    drawText(target, "Serial", {layout.historyBox.left, 32}, 17, titleColor);
     block(target, layout.portButton, buttonColor);
     drawText(target, "Port...", {layout.portButton.left + 15, layout.portButton.top + 4}, 14,
              titleColor);
     drawStatus(target);
-    drawText(target, "Packet log", {540, 91}, 13, accentColor);
+    drawText(target, "Packet log", {layout.historyBox.left, 91}, 13, accentColor);
     block(target, layout.clearButton, buttonColor);
     drawText(target, "Clear", {layout.clearButton.left + 8, layout.clearButton.top + 4}, 13,
              titleColor);

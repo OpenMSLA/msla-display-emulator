@@ -118,9 +118,29 @@ private:
     std::string value_;
 };
 
+enum note_t : unsigned int {
+    NOTE_C,
+    NOTE_Cs,
+    NOTE_D,
+    NOTE_Eb,
+    NOTE_E,
+    NOTE_F,
+    NOTE_Fs,
+    NOTE_G,
+    NOTE_Gs,
+    NOTE_A,
+    NOTE_Bb,
+    NOTE_B,
+    NOTE_MAX
+};
+
 unsigned long millis();
 unsigned long micros();
 void delay(unsigned long ms);
 double ledcSetup(uint8_t channel, double frequency, uint8_t resolution);
 void ledcAttachPin(uint8_t pin, uint8_t channel);
 void ledcWrite(uint8_t channel, uint32_t duty);
+uint32_t ledcWriteTone(uint8_t channel, uint32_t frequency);
+uint32_t ledcWriteNote(uint8_t channel, note_t note, uint8_t octave);
+void tone(uint8_t pin, unsigned int frequency, unsigned long duration = 0);
+void noTone(uint8_t pin);

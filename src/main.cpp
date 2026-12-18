@@ -1,3 +1,4 @@
+#include "runtime/buzzer_audio.h"
 #include "runtime/host.h"
 #include "window/serial_panel.h"
 
@@ -6,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <windows.h>
@@ -18,7 +20,12 @@ namespace {
 
 constexpr unsigned canvasWidth = 840;
 constexpr unsigned canvasHeight = 520;
+constexpr float serialLeft = 524;
+constexpr float zoomStep = 25;
+constexpr float minimumZoom = 25;
 const sf::FloatRect screenArea(20, 72, 484, 398);
+const sf::FloatRect zoomOutButton(350, 26, 32, 26);
+const sf::FloatRect zoomInButton(462, 26, 32, 26);
 
 std::filesystem::path executableDirectory() {
     std::wstring path(32768, L'\0');
@@ -42,15 +49,13 @@ std::filesystem::path panelFont() {
     return std::filesystem::exists(monospace) ? monospace : fonts / L"cour.ttf";
 }
 
-void fitCanvas(sf::RenderWindow& window, emulator::SerialPanel& serial) {
+void fitCanvas(sf::RenderWindow& window) {
     const auto size = window.getSize();
     if (!size.x || !size.y) {
         return;
     }
     if (size.x >= canvasWidth && size.y >= canvasHeight) {
-        const sf::Vector2f pixels(size);
-        window.setView(sf::View(sf::FloatRect({0, 0}, pixels)));
-        serial.resize(pixels);
+        window.setView(sf::View(sf::FloatRect({0, 0}, sf::Vector2f(size))));
         return;
     }
     const float scale = std::min(float(size.x) / canvasWidth, float(size.y) / canvasHeight);
@@ -59,11 +64,60 @@ void fitCanvas(sf::RenderWindow& window, emulator::SerialPanel& serial) {
     sf::View view(sf::FloatRect(0, 0, canvasWidth, canvasHeight));
     view.setViewport({(1 - width) / 2, (1 - height) / 2, width, height});
     window.setView(view);
-    serial.resize(view.getSize());
 }
 
 class DisplayView {
 public:
+    void resize(sf::Vector2f canvas) {
+        canvas_ = canvas;
+    }
+
+    float serialPanelLeft() const {
+        return serialLeft + std::max(0.f, std::ceil(bounds().width) - screenArea.width);
+    }
+
+    bool clickZoom(sf::Vector2f point) {
+        const bool zoomOut = zoomOutButton.contains(point);
+        const bool zoomIn = zoomInButton.contains(point);
+        if (!zoomOut && !zoomIn) {
+            return false;
+        }
+        const float current = zoom();
+        if (zoomOut && current > minimumZoom) {
+            zoomPercent_ = std::max(minimumZoom, (std::ceil(current / zoomStep) - 1) * zoomStep);
+            cancel();
+        } else if (zoomIn && current < maxZoom()) {
+            zoomPercent_ = (std::floor(current / zoomStep) + 1) * zoomStep;
+            cancel();
+        }
+        return true;
+    }
+
+    void drawZoom(sf::RenderTarget& target, const sf::Font& font) const {
+        const auto textColor = sf::Color(236, 241, 247);
+        const auto drawCentered = [&](const std::string& label, sf::FloatRect rect,
+                                      sf::Color color) {
+            sf::Text text(label, font, 14);
+            const auto ink = text.getLocalBounds();
+            text.setPosition(std::round(rect.left + (rect.width - ink.width) / 2 - ink.left),
+                             std::round(rect.top + (rect.height - ink.height) / 2 - ink.top));
+            text.setFillColor(color);
+            target.draw(text);
+        };
+        const auto drawButton = [&](sf::FloatRect rect, const std::string& label, bool enabled) {
+            sf::RectangleShape button({rect.width, rect.height});
+            button.setPosition(rect.left, rect.top);
+            button.setFillColor(enabled ? sf::Color(46, 65, 85) : sf::Color(27, 36, 48));
+            target.draw(button);
+            drawCentered(label, rect, enabled ? textColor : sf::Color(126, 143, 160));
+        };
+
+        const float current = zoom();
+        drawButton(zoomOutButton, "-", current > minimumZoom);
+        drawButton(zoomInButton, "+", current < maxZoom());
+        drawCentered(std::to_string(std::lround(current)) + "%", {382, 26, 80, 26}, textColor);
+    }
+
     void draw(sf::RenderTarget& target) {
         const auto w = tft.width();
         const auto h = tft.height();
@@ -146,25 +200,43 @@ public:
     }
 
 private:
-    sf::FloatRect bounds() const {
-        const float w = tft.width();
-        const float h = tft.height();
-        if (w <= 0 || h <= 0) {
-            return {};
-        }
-        const float scale = std::min({screenArea.width / w, screenArea.height / h, 1.f});
-        const float width = w * scale;
-        const float height = h * scale;
-        return {screenArea.left + (screenArea.width - width) / 2,
-                screenArea.top + (screenArea.height - height) / 2, width, height};
+    float availableHeight() const {
+        return screenArea.height + canvas_.y - canvasHeight;
     }
 
+    float maxZoom() const {
+        const float width = screenArea.width + canvas_.x - canvasWidth;
+        const int w = tft.width();
+        const int h = tft.height();
+        return (w > 0 && h > 0) ? 100 * std::min(width / w, availableHeight() / h) : 0;
+    }
+
+    float zoom() const {
+        return std::min(zoomPercent_, maxZoom());
+    }
+
+    sf::FloatRect bounds() const {
+        const float scale = zoom() / 100;
+        const float width = tft.width() * scale;
+        const float height = tft.height() * scale;
+        const float left = screenArea.left + std::max(0.f, screenArea.width - width) / 2;
+        return {left, screenArea.top + (availableHeight() - height) / 2, width, height};
+    }
+
+    sf::Vector2f canvas_{canvasWidth, canvasHeight};
+    float zoomPercent_ = 100;
     sf::Texture texture_;
     std::vector<sf::Uint8> rgba_;
     uint16_t rawX_ = 0;
     uint16_t rawY_ = 0;
     bool pressed_ = false;
 };
+
+void layoutWindow(sf::RenderWindow& window, DisplayView& screen, emulator::SerialPanel& serial) {
+    const auto canvas = window.getView().getSize();
+    screen.resize(canvas);
+    serial.resize(canvas, screen.serialPanelLeft());
+}
 
 void processEvent(sf::RenderWindow& window, const sf::Event& event, DisplayView& screen,
                   emulator::SerialPanel& serial) {
@@ -173,7 +245,8 @@ void processEvent(sf::RenderWindow& window, const sf::Event& event, DisplayView&
             window.close();
             break;
         case sf::Event::Resized:
-            fitCanvas(window, serial);
+            fitCanvas(window);
+            layoutWindow(window, screen, serial);
             screen.cancel();
             break;
         case sf::Event::LostFocus:
@@ -184,7 +257,10 @@ void processEvent(sf::RenderWindow& window, const sf::Event& event, DisplayView&
             if (event.mouseButton.button == sf::Mouse::Left) {
                 const auto point =
                     window.mapPixelToCoords({event.mouseButton.x, event.mouseButton.y});
-                if (!serial.click(point)) {
+                if (screen.clickZoom(point)) {
+                    serial.blur();
+                    layoutWindow(window, screen, serial);
+                } else if (!serial.click(point)) {
                     screen.press(point);
                 }
             }
@@ -226,10 +302,11 @@ int run() {
     window.setFramerateLimit(120);
 
     emulator::SerialPanel serial(panelFont());
-    fitCanvas(window, serial);
+    fitCanvas(window);
     DisplayView screen;
     setup();
     serial.afterFirmware();
+    layoutWindow(window, screen, serial);
 
     sf::Text performance("FPS --  |  loop() -- us", serial.font(), 15);
     performance.setPosition(20, 20);
@@ -239,11 +316,17 @@ int run() {
     serialStats.setPosition(20, 44);
     serialStats.setFillColor(sf::Color(97, 209, 195));
 
+    sf::Text buzzerStatus("Buzzer: off", serial.font(), 14);
+    buzzerStatus.setFillColor(sf::Color(236, 241, 247));
+    sf::Text buzzerHistory("Last: --", serial.font(), 14);
+    buzzerHistory.setFillColor(sf::Color(236, 241, 247));
+
     sf::Clock sampleClock;
     sf::Clock loopClock;
     sf::Time totalLoopTime;
     unsigned frames = 0;
     emulator::SerialByteCounts shownCounts;
+    emulator::BuzzerPlaybackInfo shownBuzzer;
 
     while (window.isOpen()) {
         sf::Event event{};
@@ -266,11 +349,43 @@ int run() {
             shownCounts = counts;
         }
 
+        const auto buzzer = emulator::buzzerPlaybackInfo();
+        if (buzzer.currentFrequency != shownBuzzer.currentFrequency) {
+            std::ostringstream label;
+            label << "Buzzer: ";
+            if (buzzer.currentFrequency) {
+                label << buzzer.currentFrequency << " Hz";
+            } else {
+                label << "off";
+            }
+            buzzerStatus.setString(label.str());
+        }
+        if (buzzer.lastFrequency != shownBuzzer.lastFrequency ||
+            buzzer.lastDurationMs != shownBuzzer.lastDurationMs) {
+            std::ostringstream label;
+            label << "Last: ";
+            if (buzzer.lastFrequency) {
+                label << buzzer.lastFrequency << " Hz / " << buzzer.lastDurationMs << " ms";
+            } else {
+                label << "--";
+            }
+            buzzerHistory.setString(label.str());
+        }
+        shownBuzzer = buzzer;
+        const auto& view = window.getView();
+        const float bottom = view.getCenter().y + view.getSize().y / 2;
+        buzzerStatus.setPosition(20, bottom - 42);
+        buzzerHistory.setPosition(20, bottom - 24);
+
+        serial.resize(view.getSize(), screen.serialPanelLeft());
         window.clear(sf::Color(11, 16, 23));
         screen.draw(window);
+        screen.drawZoom(window, serial.font());
         serial.draw(window);
         window.draw(performance);
         window.draw(serialStats);
+        window.draw(buzzerStatus);
+        window.draw(buzzerHistory);
         window.display();
 
         ++frames;

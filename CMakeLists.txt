@@ -42,6 +42,7 @@ add_executable(msla-display-emulator
     src/runtime/com_port.cpp
     src/runtime/serial_preference.cpp
     src/runtime/runtime.cpp
+    src/runtime/buzzer_audio.cpp
     src/runtime/filesystem.cpp
     src/runtime/touch.cpp
     src/display/tft.cpp
@@ -50,7 +51,7 @@ add_executable(msla-display-emulator
 )
 target_include_directories(msla-display-emulator PRIVATE src/compat "${EMULATED_DIR}/include")
 target_compile_definitions(msla-display-emulator PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(msla-display-emulator PRIVATE display_firmware sfml-graphics)
+target_link_libraries(msla-display-emulator PRIVATE display_firmware sfml-graphics winmm)
 target_link_options(msla-display-emulator PRIVATE -static)
 
 add_custom_target(display_assets
