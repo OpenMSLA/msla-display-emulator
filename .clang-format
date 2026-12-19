@@ -6,7 +6,9 @@ UseTab: Never
 
 ColumnLimit: 100
 
-BreakBeforeBraces: Attach
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
 
 BinPackArguments: false
 BinPackParameters: false
